@@ -39,10 +39,12 @@ def listar_fincas(repo):
     for id_finca, f in sorted(ctx.fincas.items()):
         lotes = por_finca.get(id_finca, [])
         prod = [l for l in lotes if l["estado_lote"] == ESTADO_PRODUCCION]
+        drenajes = sorted({NOMBRE_DRENAJE[l["drenaje"]] for l in prod if l.get("drenaje") in NOMBRE_DRENAJE})
         salida.append({
             **f,
             "cantidad_lotes": len(lotes),
             "lotes_en_produccion": len(prod),
+            "drenajes": drenajes,
             "area_bruta_ha": round(sum(float(l.get("area_bruta_ha") or 0) for l in lotes), 2),
             "area_neta_ha": round(sum(float(l.get("area_neta_ha") or 0) for l in prod), 2),
             "pluviometros": len([p for p in ctx.pluviometros.values() if p.get("id_finca") == id_finca]),

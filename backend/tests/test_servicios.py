@@ -316,10 +316,32 @@ class TestSimulacionYGerencia(Base):
         self.assertTrue(all(l["finca"] == "Miraflores" for l in r["quedarian_sin_piso"]))
         self.assertLess(r["resumen"]["lotes_ranking_simulado"], r["resumen"]["lotes_ranking_real"])
         self.assertEqual(r["ranking_simulado"][0]["tipo_cultivo"], "Orgánico")
+        self.assertGreater(r["resumen"]["lotes_a_riesgo_alto"], 0)
+        self.assertTrue(all(l["perderia_piso"] for l in r["pasan_a_riesgo_alto"]))
+        self.assertLessEqual(r["resumen"]["lotes_sin_piso_en_ranking"], r["resumen"]["lotes_sin_piso"])
         with self.assertRaises(Validacion):
             priorizacion.simular(self.repo, [], False)
         r2 = priorizacion.simular(self.repo, [{"id_finca": "330", "mm": 10}], False)
+        self.assertEqual(r2["resumen"]["lotes_sin_piso"], 0)
         self.assertGreater(r2["resumen"]["lotes_a_riesgo_alto"], 0)
+        self.assertTrue(all("acumulados" not in (l["riesgo_justificacion"] or "") for l in r2["pasan_a_riesgo_alto"]))
+
+    def test_simulacion_riesgo_medio_y_ya_en_alto(self):
+        el_quemado = next(f for f in lotes.listar_fincas(self.repo) if f["nombre"] == "El Quemado")
+        self.assertIn("Medianamente drenado", el_quemado["drenajes"])
+
+        r_mod = priorizacion.simular(self.repo, [{"id_finca": el_quemado["id"], "mm": 20}], False)
+        self.assertGreater(r_mod["resumen"]["lotes_sin_piso"], 0)
+        self.assertEqual(r_mod["resumen"]["lotes_a_riesgo_alto"], 0)
+
+        r_fuerte = priorizacion.simular(self.repo, [{"id_finca": el_quemado["id"], "mm": 40}], False)
+        self.assertGreater(r_fuerte["resumen"]["lotes_sin_piso"], 0)
+        self.assertGreater(r_fuerte["resumen"]["lotes_a_riesgo_alto"], 0)
+
+        pronostico.registrar_manual(self.repo, TEC, "330", "2026-11-21", 80, 12)
+        r_alto_previo = priorizacion.simular(self.repo, [{"id_finca": "330", "mm": 10}], False)
+        self.assertEqual(r_alto_previo["resumen"]["lotes_a_riesgo_alto"], 0)
+        self.assertGreater(r_alto_previo["resumen"]["lotes_ya_riesgo_alto"], 0)
 
     def test_panel_con_paradas_de_prueba(self):
         p = gerencia.panel(self.repo)

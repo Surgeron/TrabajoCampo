@@ -104,28 +104,63 @@ def simular(repo, lluvias: list[dict], pedido_organico: bool):
         lluvia_por_finca[s["id_finca"]] = float(s["mm"])
 
     real = ranking.calcular(ctx.lotes, p)
+    pos_real = {r["id_unico"]: r for r in real["ranking"]}
     hoy = fechas.fecha_txt(ctx.hoy)
+    umbral_fuerte = float(p["lluvia_fuerte_min_mm"])
     simulados, sin_piso, a_alto = [], [], []
+    ya_en_alto = 0
     for original in ctx.lotes:
         s = copy.deepcopy(original)
         mm = lluvia_por_finca.get(s.get("id_finca"))
         if mm and s.get("estado_lote") == ESTADO_PRODUCCION and not s.get("terminado") and s.get("estado_piso") != INHABILITADO:
             acum = (original.get("riesgo") or {}).get("lluvia_acumulada_mm") or 0.0
-            dias = dias_por_lluvia(s.get("drenaje"), acum + mm, p)
+            total_mm = round(acum + mm, 1)
+            dias = dias_por_lluvia(s.get("drenaje"), total_mm, p)
+
+            # Paso A: riesgo preventivo antes de que caiga la lluvia simulada (sin duplicar mm como acumulada)
+            pron = {"prob_lluvia_pct": 100, "mm_previstos": mm, "fecha_pronosticada": hoy}
+            riesgo_sim = ctx.riesgo_de(s, pronostico_forzado=pron, mm_extra=0.0)
+            if s.get("drenaje") == "medio" and total_mm > umbral_fuerte:
+                riesgo_sim["nivel"] = RIESGO_ALTO
+                riesgo_sim["justificacion"] = (
+                    f"{riesgo_sim['justificacion']}, lluvia fuerte simulada ({total_mm:.0f} mm > {umbral_fuerte:.0f} mm)"
+                )
+
+            nivel_original = (original.get("riesgo") or {}).get("nivel")
+            if nivel_original == RIESGO_ALTO:
+                ya_en_alto += 1
+            elif riesgo_sim["nivel"] == RIESGO_ALTO:
+                s_previo = {**s, "riesgo": riesgo_sim}
+                a_alto.append({
+                    **ranking._resumen(s_previo),
+                    "perderia_piso": dias > 0,
+                    "dias_sin_piso": dias,
+                    "lluvia_total_mm": total_mm,
+                    "en_ranking_real": original["id_unico"] in pos_real,
+                })
+
+            s["riesgo_previo"] = riesgo_sim["nivel"]
+            s["riesgo_previo_justificacion"] = riesgo_sim["justificacion"]
+
+            # Paso B: impacto si la lluvia llega a caer
             if dias > 0:
                 s["estado_piso"] = INHABILITADO
                 s["riesgo"] = None
                 s["dias_sin_piso_simulados"] = dias
-                sin_piso.append({**ranking._resumen(s), "dias": dias, "lluvia_total_mm": round(acum + mm, 1)})
+                sin_piso.append({
+                    **ranking._resumen(s),
+                    "dias": dias,
+                    "lluvia_total_mm": total_mm,
+                    "en_ranking_real": original["id_unico"] in pos_real,
+                })
             else:
-                pron = {"prob_lluvia_pct": 100, "mm_previstos": mm, "fecha_pronosticada": hoy}
-                s["riesgo"] = ctx.riesgo_de(s, pronostico_forzado=pron, mm_extra=mm)
-                if s["riesgo"]["nivel"] == RIESGO_ALTO and (original.get("riesgo") or {}).get("nivel") != RIESGO_ALTO:
-                    a_alto.append({**ranking._resumen(s)})
+                s["riesgo"] = riesgo_sim
         simulados.append(s)
+
+    sin_piso.sort(key=lambda l: (not l["en_ranking_real"], -l["dias"], l.get("finca") or "", l.get("nombre") or ""))
+    a_alto.sort(key=lambda l: (not l["en_ranking_real"], -(float(l.get("brix") or 0)), l.get("finca") or "", l.get("nombre") or ""))
     sim = ranking.calcular(simulados, p, prioridad_organica=pedido_organico)
 
-    pos_real = {r["id_unico"]: r for r in real["ranking"]}
     pos_sim = {r["id_unico"]: r for r in sim["ranking"]}
     motivo_sim = {e["id_unico"]: e["motivo"] for e in sim["excluidos"]}
     movimientos = []
@@ -160,12 +195,18 @@ def simular(repo, lluvias: list[dict], pedido_organico: bool):
             "lluvias": [{"id_finca": f, "finca": ctx.fincas[f]["nombre"], "mm": mm} for f, mm in lluvia_por_finca.items()],
             "pedido_organico": pedido_organico,
         },
+        "umbrales": {
+            "lluvia_moderada_min_mm": float(p["lluvia_moderada_min_mm"]),
+            "lluvia_fuerte_min_mm": umbral_fuerte,
+        },
         "resumen": {
             "lotes_ranking_real": len(real["ranking"]),
             "lotes_ranking_simulado": len(sim["ranking"]),
             "lotes_sin_piso": len(sin_piso),
+            "lotes_sin_piso_en_ranking": sum(1 for l in sin_piso if l["en_ranking_real"]),
             "ha_sin_piso": round(sum(float(l.get("area_neta_ha") or 0) for l in sin_piso), 2),
             "lotes_a_riesgo_alto": len(a_alto),
+            "lotes_ya_riesgo_alto": ya_en_alto,
             "ha_reserva_real": ha_reserva(ctx.lotes),
             "ha_reserva_simulada": ha_reserva(simulados),
         },
@@ -176,6 +217,8 @@ def simular(repo, lluvias: list[dict], pedido_organico: bool):
         "mapa": [
             {
                 **ranking._resumen(s),
+                "riesgo_previo": s.get("riesgo_previo") or (s.get("riesgo") or {}).get("nivel"),
+                "riesgo_previo_justificacion": s.get("riesgo_previo_justificacion") or (s.get("riesgo") or {}).get("justificacion"),
                 "poligono": s.get("poligono"),
                 "afectado": s.get("id_finca") in lluvia_por_finca,
                 "sin_piso_simulado": bool(s.get("dias_sin_piso_simulados")),
