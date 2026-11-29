@@ -86,7 +86,7 @@ export default function App() {
               <Route path="panel" element={<Panel />} />
               <Route path="informes" element={<Informes />} />
               <Route path="informes/:tipo" element={<VistaInforme />} />
-              <Route path="parametros" element={<Parametros />} />
+              {/* <Route path="parametros" element={<Parametros />} /> */}
               <Route path="*" element={<NoEncontrada />} />
             </Route>
 
