@@ -25,7 +25,7 @@ export const MENU = {
     { grupo: 'Gerencia' },
     { a: '/tecnico/panel', texto: 'Panel gerencial', codigo: 'T16', icono: 'panel' },
     { a: '/tecnico/informes', texto: 'Informes', codigo: 'T17', icono: 'informe' },
-    { a: '/tecnico/parametros', texto: 'Parámetros', codigo: 'T19', icono: 'parametros' },
+    /*{ a: '/tecnico/parametros', texto: 'Parámetros', codigo: 'T19', icono: 'parametros' },*/
   ],
   jefe_lote: [
     { a: '/jefe', texto: 'Inicio', codigo: 'J01', icono: 'inicio', principal: true, fin: true },
